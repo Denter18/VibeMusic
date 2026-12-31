@@ -148,7 +148,8 @@ export class LibraryRepository {
         isDownloaded: false,
         downloadedAt: 0,
       };
-    } else if (!existing.streamUrl && track.streamUrl) {
+    } else if (track.streamUrl) {
+      // Временные ссылки устаревают, поэтому берём самую свежую
       existing.streamUrl = track.streamUrl;
     }
   }

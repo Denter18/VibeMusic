@@ -1,7 +1,8 @@
 import express from 'express';
 import path from 'path';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { fileURLToPath } from 'url';
-import { createServer as createViteServer } from 'vite';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -610,6 +611,12 @@ async function startServer() {
       return;
     }
 
+    // Таймаут только на ожидание ответа: тело трека может качаться дольше
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
+    // Клиент отключился: прекращаем качать из источника
+    res.on('close', () => controller.abort());
+
     try {
       const presetParam = String(req.query.preset ?? '').toUpperCase();
       const userAgent =
@@ -629,7 +636,7 @@ async function startServer() {
       const upstream = await fetch(targetUrl, {
         headers,
         redirect: 'follow',
-        signal: AbortSignal.timeout(25000),
+        signal: controller.signal,
       });
 
       if (upstream.url && !isAllowedAudioUrl(upstream.url)) {
@@ -685,6 +692,7 @@ async function startServer() {
         return;
       }
 
+      clearTimeout(timeout);
       res.status(upstream.status);
       const forwardHeaders = [
         'content-type',
@@ -706,27 +714,17 @@ async function startServer() {
         return;
       }
 
-      const reader = upstream.body.getReader();
-      req.on('close', () => {
-        reader.cancel().catch(() => {});
-      });
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (!res.writableEnded) {
-          res.write(Buffer.from(value));
-        }
-      }
-      if (!res.writableEnded) {
-        res.end();
-      }
+      // pipeline учитывает скорость клиента и не копит файл в памяти
+      await pipeline(Readable.fromWeb(upstream.body as import('stream/web').ReadableStream), res);
     } catch (err) {
       if (!res.headersSent) {
         res.status(502).json({ error: 'Audio proxy error' });
       } else if (!res.writableEnded) {
-        res.end();
+        // Обрываем соединение, чтобы обрезанный файл не сошёл за целый
+        res.destroy();
       }
+    } finally {
+      clearTimeout(timeout);
     }
   });
 
@@ -787,6 +785,8 @@ export class ErrorOverlay extends HTMLElement {}
       res.type('application/javascript').send(viteClientShim);
     });
 
+    // vite нужен только в разработке, поэтому импортируется здесь
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',

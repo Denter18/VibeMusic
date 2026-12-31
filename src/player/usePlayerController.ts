@@ -565,13 +565,33 @@ export function usePlayerController(
       modeRef.current = 'audio';
       stopYouTube();
       destroyHls();
+      // Останавливаем прошлый трек до ожидания новой ссылки
+      const previousAudio = audioRef.current;
+      if (previousAudio) {
+        previousAudio.pause();
+        previousAudio.removeAttribute('src');
+        previousAudio.load();
+      }
       revokeBlobUrl();
 
-      let playbackUrl = await audioCacheManager.getCachedBlobUrl(track.id);
-      if (playbackUrl) {
-        activeBlobUrlRef.current = playbackUrl;
-      } else {
-        playbackUrl = await repository.resolveStreamUrl(track);
+      let playbackUrl: string | null = null;
+      try {
+        playbackUrl = await audioCacheManager.getCachedBlobUrl(track.id);
+        if (playbackUrl) {
+          if (loadTokenRef.current === token) activeBlobUrlRef.current = playbackUrl;
+        } else {
+          playbackUrl = await repository.resolveStreamUrl(track);
+        }
+      } catch (err) {
+        if (loadTokenRef.current !== token) return;
+        updateState((prev) => ({
+          ...prev,
+          isBuffering: false,
+          isPlaying: false,
+          errorMessage:
+            err instanceof Error ? err.message : `Не удалось получить поток: ${track.title}`,
+        }));
+        return;
       }
 
       if (loadTokenRef.current !== token) {
