@@ -1,0 +1,5 @@
+{
+  "name": "VibeMusic",
+  "description": "Музыкальный плеер с поиском треков, плейлистами, избранным и офлайн-кэшем.",
+  "requestFramePermissions": []
+}

@@ -1,8 +1,16 @@
-# VibeMusic (Android Studio)
+# VibeMusic (Web)
 
-1. Распакуй архив в отдельную папку.
-2. Открой папку в **Android Studio** (File -> Open).
-3. Дождись **Sync Project with Gradle Files**.
-4. Собери APK: **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
-   Или в терминале: `./gradlew testDebugUnitTest assembleDebug`
-5. Готовый файл: `app/build/outputs/apk/debug/app-debug.apk`.
+Веб-приложение музыкального плеера **VibeMusic**, перенесённое с Android (Jetpack Compose) на React + Vite + Express.
+
+## Возможности
+- **Главная** — история прослушиваний и демо-треки для быстрого старта.
+- **Поиск** — поиск треков по источникам (`Всё`, `YT Music`, `YouTube`, `SoundCloud`).
+- **Медиатека** — «Мне нравится», пользовательские плейлисты и офлайн-кэш в IndexedDB с отображением объёма и очисткой.
+- **Плеер** — мини-плеер и полноэкранный плеер с очередью воспроизведения, перемоткой и медиа-кнопками.
+
+## Запуск
+```bash
+npm install
+npm run dev
+```
+Приложение запускается на порту `3000`.
