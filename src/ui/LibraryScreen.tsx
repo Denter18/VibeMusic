@@ -10,7 +10,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { PlaylistSummary, Track, formatSizeMb } from '../model/track';
-import { LibrarySnapshot, libraryRepository } from '../data/libraryRepository';
+import {
+  LibraryRepository,
+  LibrarySnapshot,
+  libraryRepository as defaultLibraryRepository,
+} from '../data/libraryRepository';
 import { CreatePlaylistDialog, TrackItemRow } from './TrackComponents';
 
 type LibrarySection =
@@ -20,22 +24,28 @@ type LibrarySection =
   | { type: 'playlist'; id: number; name: string };
 
 interface LibraryScreenProps {
+  libraryRepository?: LibraryRepository;
   library: LibrarySnapshot;
   currentTrackId: string | null;
   onPlayQueue: (tracks: Track[], index: number) => void;
   onToggleLike: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
   onDownloadClick: (track: Track) => void;
+  onPlayNext: (track: Track) => void;
+  onAddToQueue: (track: Track) => void;
   onNotify: (message: string) => void;
 }
 
 export function LibraryScreen({
+  libraryRepository = defaultLibraryRepository,
   library,
   currentTrackId,
   onPlayQueue,
   onToggleLike,
   onAddToPlaylist,
   onDownloadClick,
+  onPlayNext,
+  onAddToQueue,
   onNotify,
 }: LibraryScreenProps) {
   const [section, setSection] = useState<LibrarySection>({ type: 'overview' });
@@ -50,7 +60,7 @@ export function LibraryScreen({
     return () => {
       active = false;
     };
-  }, [section, library.downloadedTrackIds.size]);
+  }, [libraryRepository, section, library.downloadedTrackIds.size]);
 
   const handleDeletePlaylist = (pl: PlaylistSummary) => {
     libraryRepository.deletePlaylist(pl.id);
@@ -189,6 +199,8 @@ export function LibraryScreen({
           onToggleLike={onToggleLike}
           onAddToPlaylist={onAddToPlaylist}
           onDownloadClick={onDownloadClick}
+          onPlayNext={onPlayNext}
+          onAddToQueue={onAddToQueue}
           onDownloadAll={async () => {
             onNotify('Скачиваю «Мне нравится» в офлайн...');
             const count = await libraryRepository.downloadPlaylist(library.likedTracks);
@@ -210,6 +222,8 @@ export function LibraryScreen({
           onToggleLike={onToggleLike}
           onAddToPlaylist={onAddToPlaylist}
           onDownloadClick={onDownloadClick}
+          onPlayNext={onPlayNext}
+          onAddToQueue={onAddToQueue}
         />
       )}
 
@@ -226,6 +240,8 @@ export function LibraryScreen({
           onToggleLike={onToggleLike}
           onAddToPlaylist={onAddToPlaylist}
           onDownloadClick={onDownloadClick}
+          onPlayNext={onPlayNext}
+          onAddToQueue={onAddToQueue}
           onRemoveFromPlaylist={(track) => {
             libraryRepository.removeTrackFromPlaylist(section.id, track.id);
           }}
@@ -264,6 +280,8 @@ interface PlaylistDetailViewProps {
   onToggleLike: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
   onDownloadClick: (track: Track) => void;
+  onPlayNext: (track: Track) => void;
+  onAddToQueue: (track: Track) => void;
   onRemoveFromPlaylist?: (track: Track) => void;
   onDownloadAll?: () => void;
 }
@@ -280,6 +298,8 @@ function PlaylistDetailView({
   onToggleLike,
   onAddToPlaylist,
   onDownloadClick,
+  onPlayNext,
+  onAddToQueue,
   onRemoveFromPlaylist,
   onDownloadAll,
 }: PlaylistDetailViewProps) {
@@ -341,6 +361,8 @@ function PlaylistDetailView({
               onToggleLike={() => onToggleLike(track)}
               onAddToPlaylist={() => onAddToPlaylist(track)}
               onDownloadClick={() => onDownloadClick(track)}
+              onPlayNext={() => onPlayNext(track)}
+              onAddToQueue={() => onAddToQueue(track)}
               onRemoveFromPlaylist={
                 onRemoveFromPlaylist ? () => onRemoveFromPlaylist(track) : undefined
               }

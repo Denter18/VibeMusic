@@ -1,33 +1,64 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   CheckCircle2,
+  Cloud,
   Download,
   Heart,
   Home,
   Library,
+  ListMusic,
   ListPlus,
   Loader2,
+  Moon,
   Music,
   Pause,
   Play,
+  Repeat,
+  Repeat1,
   Search,
+  Shuffle,
   SkipBack,
   SkipForward,
   X,
 } from 'lucide-react';
 import { DEMO_TRACKS, Track, formatTrackTime } from '../model/track';
-import { libraryRepository } from '../data/libraryRepository';
-import { PlayerUiState, usePlayerController } from '../player/usePlayerController';
+import {
+  LibraryRepository,
+  libraryRepository as defaultLibraryRepository,
+} from '../data/libraryRepository';
+import {
+  PlayerUiState,
+  RepeatMode,
+  usePlayerController,
+} from '../player/usePlayerController';
+import { MusicRepository, musicRepository } from '../source/musicRepository';
+import { VkSessionManager, vkSessionManager } from '../source/vkSessionManager';
 import { SearchScreen } from './SearchScreen';
 import { LibraryScreen } from './LibraryScreen';
+import { VkScreen } from './VkScreen';
+import {
+  QueueBottomSheet,
+  SleepTimerSheet,
+  formatSleepCountdown,
+} from './PlayerSheets';
 import {
   ColoredSourceBadge,
   PlaylistPickerSheet,
   TrackItemRow,
 } from './TrackComponents';
 
-export function PlayerApp() {
-  const player = usePlayerController();
+interface PlayerAppProps {
+  repository?: MusicRepository;
+  libraryRepository?: LibraryRepository;
+  vkSessionManager?: VkSessionManager;
+}
+
+export function PlayerApp({
+  repository = musicRepository,
+  libraryRepository = defaultLibraryRepository,
+  vkSessionManager: sessionManager = vkSessionManager,
+}: PlayerAppProps) {
+  const player = usePlayerController(repository, libraryRepository);
   const { state } = player;
 
   const library = useSyncExternalStore(
@@ -35,8 +66,10 @@ export function PlayerApp() {
     libraryRepository.getSnapshot
   );
 
-  const [selectedTab, setSelectedTab] = useState<0 | 1 | 2>(0);
+  const [selectedTab, setSelectedTab] = useState<0 | 1 | 2 | 3>(0);
   const [showFullPlayer, setShowFullPlayer] = useState(false);
+  const [showQueueSheet, setShowQueueSheet] = useState(false);
+  const [showSleepTimerSheet, setShowSleepTimerSheet] = useState(false);
   const [trackForPlaylist, setTrackForPlaylist] = useState<Track | null>(null);
   const [snackbar, setSnackbar] = useState<string | null>(null);
   const snackbarTimerRef = useRef<number | null>(null);
@@ -87,6 +120,16 @@ export function PlayerApp() {
     }
   };
 
+  const handlePlayNext = (track: Track) => {
+    player.playNext(track);
+    notify(`Сыграет следующим: ${track.title}`);
+  };
+
+  const handleAddToQueue = (track: Track) => {
+    player.addToQueue(track);
+    notify(`Добавлено в очередь: ${track.title}`);
+  };
+
   const currentTrack = state.currentTrack;
 
   return (
@@ -105,10 +148,13 @@ export function PlayerApp() {
               onToggleLike={handleToggleLike}
               onAddToPlaylist={setTrackForPlaylist}
               onDownloadClick={handleDownloadClick}
+              onPlayNext={handlePlayNext}
+              onAddToQueue={handleAddToQueue}
             />
           )}
           {selectedTab === 1 && (
             <SearchScreen
+              repository={repository}
               currentTrackId={currentTrack?.id ?? null}
               likedIds={library.likedTrackIds}
               downloadedIds={library.downloadedTrackIds}
@@ -117,29 +163,43 @@ export function PlayerApp() {
               onToggleLike={handleToggleLike}
               onAddToPlaylist={setTrackForPlaylist}
               onDownloadClick={handleDownloadClick}
+              onPlayNext={handlePlayNext}
+              onAddToQueue={handleAddToQueue}
             />
           )}
           {selectedTab === 2 && (
             <LibraryScreen
+              libraryRepository={libraryRepository}
               library={library}
               currentTrackId={currentTrack?.id ?? null}
               onPlayQueue={player.playQueue}
               onToggleLike={handleToggleLike}
               onAddToPlaylist={setTrackForPlaylist}
               onDownloadClick={handleDownloadClick}
+              onPlayNext={handlePlayNext}
+              onAddToQueue={handleAddToQueue}
+              onNotify={notify}
+            />
+          )}
+          {selectedTab === 3 && (
+            <VkScreen
+              sessionManager={sessionManager}
+              vkProvider={repository.vkProvider}
+              repository={repository}
+              currentTrackId={currentTrack?.id ?? null}
+              likedIds={library.likedTrackIds}
+              downloadedIds={library.downloadedTrackIds}
+              downloadingIds={library.downloadingIds}
+              onPlayQueue={player.playQueue}
+              onToggleLike={handleToggleLike}
+              onAddToPlaylist={setTrackForPlaylist}
+              onDownloadClick={handleDownloadClick}
+              onPlayNext={handlePlayNext}
+              onAddToQueue={handleAddToQueue}
               onNotify={notify}
             />
           )}
         </main>
-
-        {/* Snackbar toast */}
-        {snackbar && (
-          <div className="pointer-events-none absolute inset-x-4 bottom-[140px] z-30 flex justify-center">
-            <div className="max-w-full rounded-xl bg-[#2A2A35] px-4 py-2.5 text-[13px] font-medium text-white shadow-xl">
-              {snackbar}
-            </div>
-          </div>
-        )}
 
         {/* Bottom bar: MiniPlayer + NavigationBar */}
         <div className="shrink-0 bg-[#0E0E11]">
@@ -152,7 +212,7 @@ export function PlayerApp() {
             />
           )}
 
-          <nav className="grid grid-cols-3 bg-[#141418] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
+          <nav className="grid grid-cols-4 bg-[#141418] px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2">
             <NavButton
               selected={selectedTab === 0}
               onClick={() => setSelectedTab(0)}
@@ -171,9 +231,24 @@ export function PlayerApp() {
               icon={<Library className="h-5 w-5" />}
               label="Медиатека"
             />
+            <NavButton
+              selected={selectedTab === 3}
+              onClick={() => setSelectedTab(3)}
+              icon={<Cloud className="h-5 w-5" />}
+              label="ВК"
+            />
           </nav>
         </div>
       </div>
+
+      {/* Snackbar toast (above sheets too) */}
+      {snackbar && (
+        <div className="pointer-events-none fixed inset-x-4 bottom-[140px] z-[60] flex justify-center">
+          <div className="max-w-md rounded-xl bg-[#2A2A35] px-4 py-2.5 text-center text-[13px] font-medium text-white shadow-xl">
+            {snackbar}
+          </div>
+        </div>
+      )}
 
       {/* Full Player Modal Bottom Sheet */}
       {showFullPlayer && currentTrack && (
@@ -187,9 +262,51 @@ export function PlayerApp() {
           onNext={player.next}
           onPrevious={player.previous}
           onSeek={player.seekTo}
+          onToggleShuffle={player.toggleShuffle}
+          onCycleRepeat={player.cycleRepeatMode}
           onToggleLike={() => handleToggleLike(currentTrack)}
           onAddToPlaylist={() => setTrackForPlaylist(currentTrack)}
           onDownloadClick={() => handleDownloadClick(currentTrack)}
+          onOpenQueue={() => setShowQueueSheet(true)}
+          onOpenSleepTimer={() => setShowSleepTimerSheet(true)}
+        />
+      )}
+
+      {/* Queue Bottom Sheet */}
+      {showQueueSheet && (
+        <QueueBottomSheet
+          state={state}
+          onDismiss={() => setShowQueueSheet(false)}
+          onSelectTrack={(idx) => {
+            player.playFromQueue(idx);
+            setShowQueueSheet(false);
+          }}
+          onMoveItem={player.moveQueueItem}
+          onRemoveItem={player.removeFromQueue}
+          onClearUpcoming={() => {
+            player.clearUpcomingQueue();
+            notify('Следующие треки убраны из очереди');
+          }}
+        />
+      )}
+
+      {/* Sleep Timer Sheet */}
+      {showSleepTimerSheet && (
+        <SleepTimerSheet
+          state={state}
+          onDismiss={() => setShowSleepTimerSheet(false)}
+          onSelectMinutes={(min) => {
+            player.setSleepTimerMinutes(min);
+            notify(`Таймер сна установлен на ${min} мин`);
+          }}
+          onSelectEndOfTrack={() => {
+            player.setSleepTimerEndOfTrack();
+            notify('Пауза после окончания текущего трека');
+          }}
+          onCancelTimer={() => {
+            player.cancelSleepTimer();
+            notify('Таймер сна выключен');
+          }}
         />
       )}
 
@@ -265,6 +382,8 @@ interface HomeScreenProps {
   onToggleLike: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
   onDownloadClick: (track: Track) => void;
+  onPlayNext: (track: Track) => void;
+  onAddToQueue: (track: Track) => void;
 }
 
 function HomeScreen({
@@ -277,6 +396,8 @@ function HomeScreen({
   onToggleLike,
   onAddToPlaylist,
   onDownloadClick,
+  onPlayNext,
+  onAddToQueue,
 }: HomeScreenProps) {
   const listToShow = recentTracks.length > 0 ? recentTracks : DEMO_TRACKS;
   const subtitle =
@@ -303,6 +424,8 @@ function HomeScreen({
             onToggleLike={() => onToggleLike(track)}
             onAddToPlaylist={() => onAddToPlaylist(track)}
             onDownloadClick={() => onDownloadClick(track)}
+            onPlayNext={() => onPlayNext(track)}
+            onAddToQueue={() => onAddToQueue(track)}
           />
         ))}
       </div>
@@ -353,6 +476,13 @@ function MiniPlayerBar({
             </div>
           </div>
 
+          {state.isSleepTimerActive && (
+            <Moon
+              aria-label="Таймер сна"
+              className="mr-1 h-[18px] w-[18px] shrink-0 text-[#1ED760]"
+            />
+          )}
+
           {state.isBuffering ? (
             <div className="flex h-10 w-10 items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-[#1ED760]" />
@@ -397,9 +527,13 @@ interface FullPlayerSheetProps {
   onNext: () => void;
   onPrevious: () => void;
   onSeek: (positionMs: number) => void;
+  onToggleShuffle: () => void;
+  onCycleRepeat: () => void;
   onToggleLike: () => void;
   onAddToPlaylist: () => void;
   onDownloadClick: () => void;
+  onOpenQueue: () => void;
+  onOpenSleepTimer: () => void;
 }
 
 function FullPlayerSheet({
@@ -412,9 +546,13 @@ function FullPlayerSheet({
   onNext,
   onPrevious,
   onSeek,
+  onToggleShuffle,
+  onCycleRepeat,
   onToggleLike,
   onAddToPlaylist,
   onDownloadClick,
+  onOpenQueue,
+  onOpenSleepTimer,
 }: FullPlayerSheetProps) {
   const track = state.currentTrack;
   if (!track) return null;
@@ -422,6 +560,19 @@ function FullPlayerSheet({
   const duration = Math.max(1, state.durationMs);
   const clampedPos = Math.max(0, Math.min(state.positionMs, duration));
   const pct = (clampedPos / duration) * 100;
+
+  const sleepLabel = state.sleepTimerEndOfTrack
+    ? 'До конца'
+    : state.sleepTimerRemainingMs !== null
+      ? formatSleepCountdown(state.sleepTimerRemainingMs)
+      : 'Таймер';
+
+  const repeatLabel =
+    state.repeatMode === RepeatMode.ONE
+      ? 'Повтор трека'
+      : state.repeatMode === RepeatMode.ALL
+        ? 'Повтор очереди'
+        : 'Повтор выключен';
 
   return (
     <div
@@ -439,15 +590,42 @@ function FullPlayerSheet({
             type="button"
             onClick={onClose}
             aria-label="Закрыть плеер"
-            className="absolute right-4 top-2.5 flex h-8 w-8 items-center justify-center rounded-full text-neutral-300 hover:bg-white/10"
+            className="absolute right-4 top-2 flex h-8 w-8 items-center justify-center rounded-full text-neutral-300 hover:bg-white/10"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="flex flex-col items-center bg-gradient-to-b from-[#252834] to-[#111115] px-6 pb-8 pt-3">
+        <div className="flex flex-col items-center bg-gradient-to-b from-[#252834] to-[#111115] px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2">
+          {/* Top action row: Sleep Timer with live countdown & Queue */}
+          <div className="mb-3 flex w-full items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onOpenSleepTimer}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+                state.isSleepTimerActive
+                  ? 'bg-[#1ED760]/15 text-[#1ED760] hover:bg-[#1ED760]/25'
+                  : 'bg-white/[0.06] text-[#D2D2DC] hover:bg-white/[0.12]'
+              }`}
+            >
+              <Moon className="h-4 w-4" />
+              <span className="tabular-nums">{sleepLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenQueue}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-3 py-1.5 text-[12px] font-semibold text-[#D2D2DC] transition-colors hover:bg-white/[0.12]"
+            >
+              <ListMusic className="h-4 w-4" />
+              <span>
+                Очередь{state.queue.length > 0 ? ` (${state.queue.length})` : ''}
+              </span>
+            </button>
+          </div>
+
           {/* Square cover artwork */}
-          <div className="flex aspect-square w-full max-w-[330px] items-center justify-center overflow-hidden rounded-[20px] bg-neutral-800 shadow-2xl">
+          <div className="flex aspect-square w-full max-w-[310px] items-center justify-center overflow-hidden rounded-[20px] bg-neutral-800 shadow-2xl">
             {track.artworkUrl ? (
               <img
                 src={track.artworkUrl}
@@ -460,7 +638,7 @@ function FullPlayerSheet({
           </div>
 
           {/* Title, artist, source badge, and Like button */}
-          <div className="mt-5 flex w-full items-center gap-3">
+          <div className="mt-4 flex w-full items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-[21px] font-bold text-white">
                 {track.title}
@@ -499,21 +677,26 @@ function FullPlayerSheet({
                 background: `linear-gradient(to right, #1ED760 ${pct}%, #3E3E48 ${pct}%)`,
               }}
             />
-            <div className="mt-1.5 flex justify-between text-[12px] text-[#A0A0AB]">
+            <div className="mt-1.5 flex justify-between text-[12px] text-[#A0A0AB] tabular-nums">
               <span>{formatTrackTime(state.positionMs)}</span>
               <span>{formatTrackTime(state.durationMs)}</span>
             </div>
           </div>
 
-          {/* Transport Controls */}
-          <div className="mt-4 flex w-full items-center justify-between">
+          {/* Spotify-style Transport Controls: Shuffle - Prev - Play - Next - Repeat */}
+          <div className="mt-3 flex w-full items-center justify-between">
             <button
               type="button"
-              onClick={onAddToPlaylist}
-              aria-label="В плейлист"
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[#A0A0AB] hover:bg-white/10 hover:text-white"
+              onClick={onToggleShuffle}
+              aria-label="Перемешать"
+              className={`relative flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-white/10 ${
+                state.isShuffleEnabled ? 'text-[#1ED760]' : 'text-[#A0A0AB] hover:text-white'
+              }`}
             >
-              <ListPlus className="h-[26px] w-[26px]" />
+              <Shuffle className="h-[22px] w-[22px]" />
+              {state.isShuffleEnabled && (
+                <span className="absolute bottom-1.5 h-1 w-1 rounded-full bg-[#1ED760]" />
+              )}
             </button>
 
             <button
@@ -551,17 +734,51 @@ function FullPlayerSheet({
 
             <button
               type="button"
+              onClick={onCycleRepeat}
+              aria-label={repeatLabel}
+              className={`relative flex h-11 w-11 items-center justify-center rounded-full transition-colors hover:bg-white/10 ${
+                state.repeatMode !== RepeatMode.OFF
+                  ? 'text-[#1ED760]'
+                  : 'text-[#A0A0AB] hover:text-white'
+              }`}
+            >
+              {state.repeatMode === RepeatMode.ONE ? (
+                <Repeat1 className="h-[22px] w-[22px]" />
+              ) : (
+                <Repeat className="h-[22px] w-[22px]" />
+              )}
+              {state.repeatMode !== RepeatMode.OFF && (
+                <span className="absolute bottom-1.5 h-1 w-1 rounded-full bg-[#1ED760]" />
+              )}
+            </button>
+          </div>
+
+          {/* Secondary Actions Row: Add to Playlist & Offline Download */}
+          <div className="mt-4 flex w-full items-center justify-around border-t border-white/[0.06] pt-3">
+            <button
+              type="button"
+              onClick={onAddToPlaylist}
+              className="inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-[13px] font-medium text-[#A0A0AB] transition-colors hover:bg-white/5 hover:text-white"
+            >
+              <ListPlus className="h-5 w-5" />
+              <span>В плейлист</span>
+            </button>
+
+            <button
+              type="button"
               onClick={onDownloadClick}
-              aria-label="Офлайн"
-              className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-white/10"
+              className={`inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-[13px] font-medium transition-colors hover:bg-white/5 ${
+                isDownloaded ? 'text-[#1ED760]' : 'text-[#A0A0AB] hover:text-white'
+              }`}
             >
               {isDownloading ? (
                 <Loader2 className="h-5 w-5 animate-spin text-[#1ED760]" />
               ) : isDownloaded ? (
-                <CheckCircle2 className="h-[26px] w-[26px] text-[#1ED760]" />
+                <CheckCircle2 className="h-5 w-5 text-[#1ED760]" />
               ) : (
-                <Download className="h-[26px] w-[26px] text-[#A0A0AB] hover:text-white" />
+                <Download className="h-5 w-5" />
               )}
+              <span>{isDownloaded ? 'В офлайне' : 'Скачать'}</span>
             </button>
           </div>
         </div>
@@ -569,3 +786,4 @@ function FullPlayerSheet({
     </div>
   );
 }
+

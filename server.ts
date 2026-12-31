@@ -18,6 +18,7 @@ interface Track {
   artworkUrl: string | null;
   sourceUrl: string | null;
   streamUrl: string | null;
+  isPreview?: boolean;
 }
 
 const USER_AGENT =
@@ -66,10 +67,258 @@ function isAllowedAudioUrl(rawUrl: string): boolean {
       'cultur3stake.com',
       'soundxyz.com',
       'jamendo.com',
+      'vkuseraudio.net',
+      'userapi.com',
+      'vk-cdn.net',
+      'vk-cdn.me',
+      'mycdn.me',
+      'vk.com',
     ];
     return allowedSuffixes.some((suffix) => host === suffix || host.endsWith('.' + suffix));
   } catch {
     return false;
+  }
+}
+
+const VK_PRESET_CONFIG = {
+  KATE_MOBILE: {
+    userAgent:
+      'KateMobileAndroid/56 lite-460 (Android 4.4.2; SDK 19; x86; unknown Android SDK built for x86; en)',
+    apiVersion: '5.95',
+  },
+  VK_ANDROID: {
+    userAgent:
+      'VKAndroidApp/7.26-12755 (Android 12; SDK 31; arm64-v8a; Pixel 6; ru; 2400x1080)',
+    apiVersion: '5.131',
+  },
+} as const;
+
+const ALLOWED_VK_METHODS = new Set([
+  'users.get',
+  'audio.get',
+  'audio.search',
+  'audio.getById',
+]);
+
+function parseDurationTextToMs(text: string): number {
+  const clean = text.trim();
+  if (!/^\d{1,2}(:\d{2}){1,2}$/.test(clean)) return 0;
+  const parts = clean.split(':').map((p) => Number.parseInt(p, 10));
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 2) {
+    return (parts[0] * 60 + parts[1]) * 1000;
+  }
+  if (parts.length === 3) {
+    return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * 1000;
+  }
+  return 0;
+}
+
+async function searchYouTubeMusic(query: string): Promise<Track[]> {
+  try {
+    const res = await fetch('https://music.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': USER_AGENT,
+        'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion: '1.20250205.01.00',
+            hl: 'ru',
+            gl: 'RU',
+          },
+        },
+        query,
+        params: 'EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D', // Songs filter
+      }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      contents?: {
+        tabbedSearchResultsRenderer?: {
+          tabs?: Array<{
+            tabRenderer?: {
+              content?: {
+                sectionListRenderer?: {
+                  contents?: Array<{
+                    musicShelfRenderer?: {
+                      contents?: Array<{
+                        musicResponsiveListItemRenderer?: {
+                          playlistItemData?: { videoId?: string };
+                          flexColumns?: Array<{
+                            musicResponsiveListItemFlexColumnRenderer?: {
+                              text?: { runs?: Array<{ text?: string }> };
+                            };
+                          }>;
+                          thumbnail?: {
+                            musicThumbnailRenderer?: {
+                              thumbnail?: {
+                                thumbnails?: Array<{ url?: string; width?: number }>;
+                              };
+                            };
+                          };
+                        };
+                      }>;
+                    };
+                  }>;
+                };
+              };
+            };
+          }>;
+        };
+      };
+    };
+
+    const tabs = data?.contents?.tabbedSearchResultsRenderer?.tabs ?? [];
+    const sections = tabs[0]?.tabRenderer?.content?.sectionListRenderer?.contents ?? [];
+    const shelves = sections
+      .map((s) => s.musicShelfRenderer?.contents ?? [])
+      .flat();
+
+    const tracks: Track[] = [];
+    for (const entry of shelves) {
+      const item = entry.musicResponsiveListItemRenderer;
+      const videoId = item?.playlistItemData?.videoId;
+      if (!videoId) continue;
+
+      const flexCols = item.flexColumns ?? [];
+      const titleRuns = flexCols[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? [];
+      const title = titleRuns.map((r) => r.text ?? '').join('').trim();
+      if (!title) continue;
+
+      const metaRuns = (flexCols[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ?? [])
+        .map((r) => (r.text ?? '').trim())
+        .filter((t) => t.length > 0 && t !== '•' && t !== '·');
+
+      let durationMs = 0;
+      const artistCandidates: string[] = [];
+      for (const token of metaRuns) {
+        const parsedMs = parseDurationTextToMs(token);
+        if (parsedMs > 0) {
+          durationMs = parsedMs;
+        } else if (
+          !/^(Песня|Трек|Видео|Song|Video)$/i.test(token) &&
+          !/прослушиван|просмотр|plays|views/i.test(token)
+        ) {
+          artistCandidates.push(token);
+        }
+      }
+      const artist = (artistCandidates[0] || 'YouTube Music').replace(/ - Topic$/, '');
+
+      const thumbs = item.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ?? [];
+      const rawThumb = thumbs[thumbs.length - 1]?.url ?? null;
+      const artworkUrl = rawThumb
+        ? rawThumb.replace(/=w\d+-h\d+[^&]*/, '=w544-h544-l90-rj')
+        : `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+
+      const sourceUrl = `https://music.youtube.com/watch?v=${videoId}`;
+      tracks.push({
+        id: `yt_music_${simpleHash(sourceUrl)}`,
+        source: 'YT_MUSIC',
+        title,
+        artist,
+        durationMs,
+        artworkUrl,
+        sourceUrl,
+        streamUrl: null,
+        isPreview: false,
+      });
+    }
+    return tracks.slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+async function searchYouTube(query: string): Promise<Track[]> {
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': USER_AGENT,
+        'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20250205.01.00',
+            hl: 'ru',
+            gl: 'RU',
+          },
+        },
+        query,
+      }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      contents?: {
+        twoColumnSearchResultsRenderer?: {
+          primaryContents?: {
+            sectionListRenderer?: {
+              contents?: Array<{
+                itemSectionRenderer?: {
+                  contents?: Array<{
+                    videoRenderer?: {
+                      videoId?: string;
+                      title?: { runs?: Array<{ text?: string }> };
+                      ownerText?: { runs?: Array<{ text?: string }> };
+                      lengthText?: { simpleText?: string };
+                      thumbnail?: { thumbnails?: Array<{ url?: string; width?: number }> };
+                    };
+                  }>;
+                };
+              }>;
+            };
+          };
+        };
+      };
+    };
+
+    const sections =
+      data?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+        ?.contents ?? [];
+    const items = sections.flatMap((s) => s.itemSectionRenderer?.contents ?? []);
+
+    const tracks: Track[] = [];
+    for (const entry of items) {
+      const v = entry.videoRenderer;
+      if (!v?.videoId) continue;
+      const durationText = v.lengthText?.simpleText ?? '';
+      const durationMs = parseDurationTextToMs(durationText);
+      if (durationMs <= 0) continue; // Skip live streams without duration
+
+      const title = (v.title?.runs ?? []).map((r) => r.text ?? '').join('').trim();
+      if (!title) continue;
+      const rawArtist = (v.ownerText?.runs ?? []).map((r) => r.text ?? '').join('').trim();
+      const artist = rawArtist.replace(/ - Topic$/, '').trim() || 'YouTube';
+      const thumbs = v.thumbnail?.thumbnails ?? [];
+      const artworkUrl =
+        thumbs[thumbs.length - 1]?.url ?? `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`;
+
+      const sourceUrl = `https://www.youtube.com/watch?v=${v.videoId}`;
+      tracks.push({
+        id: `youtube_${simpleHash(sourceUrl)}`,
+        source: 'YOUTUBE',
+        title,
+        artist,
+        durationMs,
+        artworkUrl,
+        sourceUrl,
+        streamUrl: null,
+        isPreview: false,
+      });
+    }
+    return tracks.slice(0, 20);
+  } catch {
+    return [];
   }
 }
 
@@ -110,6 +359,7 @@ async function searchDeezer(query: string, source: SourceType): Promise<Track[]>
             null,
           sourceUrl,
           streamUrl: item.preview || null,
+          isPreview: true,
         };
       });
   } catch {
@@ -154,6 +404,7 @@ async function searchItunes(query: string, source: SourceType): Promise<Track[]>
           artworkUrl: artwork,
           sourceUrl,
           streamUrl: item.previewUrl || null,
+          isPreview: true,
         };
       });
   } catch {
@@ -221,12 +472,14 @@ function interleave(lists: Track[][]): Track[] {
 
 async function searchBySource(query: string, filter: SearchFilter): Promise<Track[]> {
   if (filter === 'YT_MUSIC') {
-    const res = await searchDeezer(query, 'YT_MUSIC');
-    return res.length > 0 ? res : searchItunes(query, 'YT_MUSIC');
+    const ytm = await searchYouTubeMusic(query);
+    if (ytm.length > 0) return ytm;
+    return searchDeezer(query, 'YT_MUSIC');
   }
   if (filter === 'YOUTUBE') {
-    const res = await searchItunes(query, 'YOUTUBE');
-    return res.length > 0 ? res : searchDeezer(query, 'YOUTUBE');
+    const yt = await searchYouTube(query);
+    if (yt.length > 0) return yt;
+    return searchItunes(query, 'YOUTUBE');
   }
   if (filter === 'SOUNDCLOUD') {
     const audius = await searchAudiusAsSoundCloud(query);
@@ -254,8 +507,77 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
 
+  app.use(express.json({ limit: '64kb' }));
+
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });
+  });
+
+  // Server-side VK API proxy (required because browsers block CORS & custom User-Agent headers)
+  app.post('/api/vk/method', async (req, res) => {
+    const authHeader = req.headers.authorization;
+    const token =
+      typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : '';
+
+    if (!token) {
+      res.status(401).json({ error: { error_code: 5, error_msg: 'Missing access token' } });
+      return;
+    }
+
+    const body = (req.body ?? {}) as {
+      method?: unknown;
+      params?: unknown;
+      preset?: unknown;
+    };
+
+    const method = typeof body.method === 'string' ? body.method.trim() : '';
+    if (!ALLOWED_VK_METHODS.has(method)) {
+      res.status(400).json({ error: { error_code: 3, error_msg: 'Unsupported VK API method' } });
+      return;
+    }
+
+    const presetKey =
+      body.preset === 'VK_ANDROID' ? 'VK_ANDROID' : 'KATE_MOBILE';
+    const presetConfig = VK_PRESET_CONFIG[presetKey];
+
+    const url = new URL(`https://api.vk.com/method/${method}`);
+    if (body.params && typeof body.params === 'object' && !Array.isArray(body.params)) {
+      for (const [key, value] of Object.entries(body.params as Record<string, unknown>)) {
+        if (key === 'access_token' || key === 'v') continue;
+        if (typeof value === 'string' || typeof value === 'number') {
+          url.searchParams.set(key, String(value));
+        }
+      }
+    }
+    url.searchParams.set('access_token', token);
+    url.searchParams.set('v', presetConfig.apiVersion);
+
+    try {
+      const upstream = await fetch(url.toString(), {
+        method: 'GET',
+        headers: {
+          'User-Agent': presetConfig.userAgent,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(25000),
+      });
+
+      const text = await upstream.text();
+      if (!upstream.ok) {
+        res.status(upstream.status).json({
+          error: { error_code: -1, error_msg: `HTTP ${upstream.status} от API ВК` },
+        });
+        return;
+      }
+
+      res.type('application/json').send(text);
+    } catch {
+      res.status(502).json({
+        error: { error_code: -1, error_msg: 'Не удалось связаться с API ВК' },
+      });
+    }
   });
 
   app.get('/api/search', async (req, res) => {
@@ -289,8 +611,16 @@ async function startServer() {
     }
 
     try {
+      const presetParam = String(req.query.preset ?? '').toUpperCase();
+      const userAgent =
+        presetParam === 'VK_ANDROID'
+          ? VK_PRESET_CONFIG.VK_ANDROID.userAgent
+          : presetParam === 'KATE_MOBILE'
+            ? VK_PRESET_CONFIG.KATE_MOBILE.userAgent
+            : USER_AGENT;
+
       const headers: Record<string, string> = {
-        'User-Agent': USER_AGENT,
+        'User-Agent': userAgent,
       };
       if (typeof req.headers.range === 'string') {
         headers.Range = req.headers.range;
@@ -302,8 +632,56 @@ async function startServer() {
         signal: AbortSignal.timeout(25000),
       });
 
+      if (upstream.url && !isAllowedAudioUrl(upstream.url)) {
+        res.status(403).json({ error: 'Redirected to disallowed audio host' });
+        return;
+      }
+
       if (!upstream.ok && upstream.status !== 206) {
         res.status(upstream.status).json({ error: 'Failed to fetch audio stream' });
+        return;
+      }
+
+      const contentType = upstream.headers.get('content-type') || '';
+      const finalUrl = upstream.url || targetUrl;
+      const isHlsPlaylist =
+        finalUrl.toLowerCase().includes('.m3u8') ||
+        contentType.toLowerCase().includes('mpegurl');
+
+      if (isHlsPlaylist) {
+        const playlistText = await upstream.text();
+        const wrapUri = (rawUri: string): string => {
+          try {
+            const abs = new URL(rawUri, finalUrl).toString();
+            if (!isAllowedAudioUrl(abs)) return rawUri;
+            const qp = new URLSearchParams({ url: abs });
+            if (presetParam === 'KATE_MOBILE' || presetParam === 'VK_ANDROID') {
+              qp.set('preset', presetParam);
+            }
+            return `/api/audio-proxy?${qp.toString()}`;
+          } catch {
+            return rawUri;
+          }
+        };
+
+        const rewritten = playlistText
+          .split(/\r?\n/)
+          .map((line) => {
+            const trimmed = line.trim();
+            if (!trimmed) return line;
+            if (trimmed.startsWith('#')) {
+              return line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
+                return `URI="${wrapUri(uri)}"`;
+              });
+            }
+            return wrapUri(trimmed);
+          })
+          .join('\n');
+
+        res.status(200);
+        res.setHeader('content-type', 'application/vnd.apple.mpegurl');
+        res.setHeader('cache-control', 'no-cache');
+        res.send(rewritten);
         return;
       }
 
@@ -319,7 +697,7 @@ async function startServer() {
         const val = upstream.headers.get(h);
         if (val) res.setHeader(h, val);
       }
-      if (!upstream.headers.get('content-type')) {
+      if (!contentType) {
         res.setHeader('content-type', 'audio/mpeg');
       }
 
@@ -359,8 +737,58 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
+    // HMR is disabled in this environment; serve a WebSocket-free @vite/client shim
+    // so CSS injection works without opening failing HMR WebSocket connections.
+    const viteClientShim = `
+const sheetsMap = new Map();
+export function updateStyle(id, content) {
+  let style = sheetsMap.get(id);
+  if (!style) {
+    style = document.createElement('style');
+    style.setAttribute('type', 'text/css');
+    style.setAttribute('data-vite-dev-id', id);
+    style.textContent = content;
+    document.head.appendChild(style);
+  } else {
+    style.textContent = content;
+  }
+  sheetsMap.set(id, style);
+}
+export function removeStyle(id) {
+  const style = sheetsMap.get(id);
+  if (style) {
+    style.remove();
+    sheetsMap.delete(id);
+  }
+}
+export function createHotContext() {
+  return {
+    data: {},
+    accept() {},
+    acceptExports() {},
+    dispose() {},
+    prune() {},
+    invalidate() {},
+    on() {},
+    off() {},
+    send() {},
+  };
+}
+export function injectQuery(url, queryToInject) {
+  if (url[0] !== '.' && url[0] !== '/') return url;
+  const pathname = url.replace(/[?#].*$/, '');
+  const { search, hash } = new URL(url, 'http://vite.dev');
+  return pathname + '?' + queryToInject + (search ? '&' + search.slice(1) : '') + (hash || '');
+}
+export class ErrorOverlay extends HTMLElement {}
+`.trim();
+
+    app.get('/@vite/client', (_req, res) => {
+      res.type('application/javascript').send(viteClientShim);
+    });
+
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: { middlewareMode: true, hmr: false, ws: false },
       appType: 'spa',
     });
     app.use(vite.middlewares);

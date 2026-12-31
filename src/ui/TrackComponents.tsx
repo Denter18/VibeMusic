@@ -3,8 +3,10 @@ import {
   CheckCircle2,
   Download,
   Heart,
+  ListEnd,
   ListMusic,
   ListPlus,
+  ListStart,
   ListX,
   Loader2,
   MoreVertical,
@@ -51,6 +53,8 @@ interface TrackItemRowProps {
   onToggleLike: () => void;
   onAddToPlaylist: () => void;
   onDownloadClick: () => void;
+  onPlayNext?: () => void;
+  onAddToQueue?: () => void;
   onRemoveFromPlaylist?: () => void;
 }
 
@@ -64,6 +68,8 @@ export function TrackItemRow({
   onToggleLike,
   onAddToPlaylist,
   onDownloadClick,
+  onPlayNext,
+  onAddToQueue,
   onRemoveFromPlaylist,
 }: TrackItemRowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -112,6 +118,11 @@ export function TrackItemRow({
         </div>
         <div className="mt-[3px] flex items-center gap-1.5">
           <ColoredSourceBadge source={track.source} />
+          {track.isPreview && (
+            <span className="inline-flex shrink-0 items-center rounded bg-[#2B2B36] px-1 py-[1px] text-[9px] font-semibold leading-tight text-[#A0A0AB]">
+              30с
+            </span>
+          )}
           {isDownloading ? (
             <Loader2 className="h-3 w-3 shrink-0 animate-spin text-[#1ED760]" />
           ) : isDownloaded ? (
@@ -161,6 +172,34 @@ export function TrackItemRow({
             onClick={(e) => e.stopPropagation()}
             className="absolute right-0 top-10 z-40 w-52 overflow-hidden rounded-xl border border-white/10 bg-[#24242D] py-1 shadow-2xl"
           >
+            {onPlayNext && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onPlayNext();
+                }}
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] text-white transition-colors hover:bg-white/10"
+              >
+                <ListStart className="h-4 w-4 shrink-0 text-[#1ED760]" />
+                <span>Играть следующим</span>
+              </button>
+            )}
+
+            {onAddToQueue && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onAddToQueue();
+                }}
+                className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[14px] text-white transition-colors hover:bg-white/10"
+              >
+                <ListEnd className="h-4 w-4 shrink-0 text-white" />
+                <span>Добавить в очередь</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {

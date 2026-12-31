@@ -1,6 +1,6 @@
-import { PlaylistSummary, SourceType, Track } from '../model/track';
+import { PlaylistSummary, SourceType, Track, extractYouTubeVideoId } from '../model/track';
 import { audioCacheManager } from '../player/audioCacheManager';
-import { musicRepository } from '../source/musicRepository';
+import { MusicRepository, musicRepository } from '../source/musicRepository';
 
 interface TrackEntity {
   id: string;
@@ -11,6 +11,7 @@ interface TrackEntity {
   artworkUrl?: string | null;
   sourceUrl?: string | null;
   streamUrl?: string | null;
+  isPreview?: boolean;
   isLiked: boolean;
   likedAt: number;
   isDownloaded: boolean;
@@ -95,14 +96,20 @@ function entityToTrack(e: TrackEntity): Track {
     artworkUrl: e.artworkUrl,
     sourceUrl: e.sourceUrl,
     streamUrl: e.streamUrl,
+    isPreview: e.isPreview,
   };
 }
 
-class LibraryRepository {
+export class LibraryRepository {
+  private readonly musicRepo: MusicRepository;
   private db: LibraryDatabase = loadDb();
   private downloadingIds = new Set<string>();
   private listeners = new Set<() => void>();
   private cachedSnapshot: LibrarySnapshot | null = null;
+
+  constructor(musicRepo: MusicRepository = musicRepository) {
+    this.musicRepo = musicRepo;
+  }
 
   private saveAndNotify() {
     try {
@@ -135,6 +142,7 @@ class LibraryRepository {
         artworkUrl: track.artworkUrl ?? null,
         sourceUrl: track.sourceUrl ?? null,
         streamUrl: track.streamUrl ?? null,
+        isPreview: track.isPreview,
         isLiked: false,
         likedAt: 0,
         isDownloaded: false,
@@ -297,9 +305,33 @@ class LibraryRepository {
       this.ensureTrack(track);
       const alreadyCached = await audioCacheManager.isFullyCached(track.id);
       if (!alreadyCached) {
-        const url = await musicRepository.resolveStreamUrl(track);
+        if (
+          !track.streamUrl &&
+          (track.source === SourceType.YT_MUSIC || track.source === SourceType.YOUTUBE) &&
+          extractYouTubeVideoId(track.sourceUrl)
+        ) {
+          return {
+            ok: false,
+            error: 'Треки из YouTube / YT Music в веб-версии доступны только онлайн',
+          };
+        }
+        const url = await this.musicRepo.resolveStreamUrl(track);
         if (!url) {
           return { ok: false, error: 'Не удалось получить ссылку на аудио' };
+        }
+        let targetUrl = url;
+        try {
+          const parsed = new URL(url, window.location.origin);
+          const inner = parsed.searchParams.get('url');
+          if (inner) targetUrl = inner;
+        } catch {
+          // Ignore URL parse error
+        }
+        if (targetUrl.toLowerCase().includes('.m3u8')) {
+          return {
+            ok: false,
+            error: 'Трек из ВК идёт в HLS (.m3u8) — пока доступен только онлайн',
+          };
         }
         await audioCacheManager.downloadToCache(track.id, url);
       }

@@ -18,6 +18,7 @@ export const SOURCE_BADGE: Record<SourceType, string> = {
 
 export enum SearchFilter {
   ALL = 'ALL',
+  VK = 'VK',
   YT_MUSIC = 'YT_MUSIC',
   YOUTUBE = 'YOUTUBE',
   SOUNDCLOUD = 'SOUNDCLOUD',
@@ -25,6 +26,7 @@ export enum SearchFilter {
 
 export const SEARCH_FILTER_OPTIONS: Array<{ value: SearchFilter; label: string }> = [
   { value: SearchFilter.ALL, label: 'Всё' },
+  { value: SearchFilter.VK, label: 'ВК' },
   { value: SearchFilter.YT_MUSIC, label: 'YT Music' },
   { value: SearchFilter.YOUTUBE, label: 'YouTube' },
   { value: SearchFilter.SOUNDCLOUD, label: 'SoundCloud' },
@@ -39,6 +41,13 @@ export interface Track {
   artworkUrl?: string | null;
   sourceUrl?: string | null;
   streamUrl?: string | null;
+  isPreview?: boolean;
+}
+
+export interface MusicSourceProvider {
+  readonly sourceType: SourceType;
+  search(query: string): Promise<Track[]>;
+  resolveStreamUrl(track: Track): Promise<string | null>;
 }
 
 export interface PlaylistSummary {
@@ -80,4 +89,13 @@ export function formatTrackTime(ms: number): string {
 export function formatSizeMb(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return mb < 0.1 ? '0 МБ' : `${mb.toFixed(1)} МБ`;
+}
+
+export function extractYouTubeVideoId(sourceUrl?: string | null): string | null {
+  if (!sourceUrl) return null;
+  const match =
+    /(?:youtube\.com\/watch\?.*v=|youtu\.be\/|youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/.exec(
+      sourceUrl
+    );
+  return match?.[1] ?? null;
 }

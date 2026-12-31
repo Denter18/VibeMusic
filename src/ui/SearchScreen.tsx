@@ -1,10 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { Loader2, Search, X } from 'lucide-react';
 import { SEARCH_FILTER_OPTIONS, SearchFilter, Track } from '../model/track';
-import { musicRepository } from '../source/musicRepository';
+import { MusicRepository, musicRepository } from '../source/musicRepository';
 import { TrackItemRow } from './TrackComponents';
 
 interface SearchScreenProps {
+  repository?: MusicRepository;
   currentTrackId: string | null;
   likedIds: Set<string>;
   downloadedIds: Set<string>;
@@ -13,9 +14,12 @@ interface SearchScreenProps {
   onToggleLike: (track: Track) => void;
   onAddToPlaylist: (track: Track) => void;
   onDownloadClick: (track: Track) => void;
+  onPlayNext: (track: Track) => void;
+  onAddToQueue: (track: Track) => void;
 }
 
 export function SearchScreen({
+  repository = musicRepository,
   currentTrackId,
   likedIds,
   downloadedIds,
@@ -24,6 +28,8 @@ export function SearchScreen({
   onToggleLike,
   onAddToPlaylist,
   onDownloadClick,
+  onPlayNext,
+  onAddToQueue,
 }: SearchScreenProps) {
   const [query, setQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<SearchFilter>(SearchFilter.ALL);
@@ -47,7 +53,7 @@ export function SearchScreen({
     setHasSearched(true);
 
     try {
-      const list = await musicRepository.search(trimmed, newFilter, controller.signal);
+      const list = await repository.search(trimmed, newFilter, controller.signal);
       if (!controller.signal.aborted) {
         setResults(list);
       }
@@ -158,6 +164,8 @@ export function SearchScreen({
                 onToggleLike={() => onToggleLike(track)}
                 onAddToPlaylist={() => onAddToPlaylist(track)}
                 onDownloadClick={() => onDownloadClick(track)}
+                onPlayNext={() => onPlayNext(track)}
+                onAddToQueue={() => onAddToQueue(track)}
               />
             ))}
           </div>
