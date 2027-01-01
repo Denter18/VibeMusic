@@ -21,8 +21,23 @@ public class MainActivity extends Activity {
     private WebView web;
     private boolean serviceStarted;
 
-    /** Вызывается из плеера на странице. */
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == 2 && result == RESULT_OK && data != null && web != null) {
+            String url = org.json.JSONObject.quote(data.getStringExtra("result"));
+            web.evaluateJavascript("window.dispatchEvent(new CustomEvent('vibe-vk-login',{detail:" + url + "}))", null);
+        }
+    }
+
+    /** Вызывается из страницы приложения. */
     public class Bridge {
+        @JavascriptInterface
+        public void openVkLogin(String url) {
+            if (url == null || !url.startsWith("https://oauth.vk.com/authorize?")) return;
+            runOnUiThread(() -> startActivityForResult(
+                    new Intent(MainActivity.this, VkLoginActivity.class).putExtra("url", url), 2));
+        }
+
         @JavascriptInterface
         public void playbackChanged(boolean playing, String title, String artist) {
             runOnUiThread(() -> {

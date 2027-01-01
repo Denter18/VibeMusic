@@ -105,6 +105,21 @@ export function VkScreen({
     }
   };
 
+  // Android: результат встроенного окна входа
+  useEffect(() => {
+    const onLogin = (event: Event) => {
+      const url = String((event as CustomEvent).detail);
+      if (url.includes('access_token=')) {
+        void completeAuth(url, selectedPreset);
+      } else {
+        const reason = new URLSearchParams(url.split('#')[1] ?? '').get('error_description');
+        setAuthError(`ВК не разрешил вход${reason ? `: ${reason}` : ''}`);
+      }
+    };
+    window.addEventListener('vibe-vk-login', onLogin);
+    return () => window.removeEventListener('vibe-vk-login', onLogin);
+  });
+
   if (showWebLogin) {
     return (
       <VkWebLoginView
@@ -129,7 +144,11 @@ export function VkScreen({
         onPresetChange={setSelectedPreset}
         onOpenWebLogin={() => {
           setAuthError(null);
-          setShowWebLogin(true);
+          if (window.VibeAndroid?.openVkLogin) {
+            window.VibeAndroid.openVkLogin(VkSessionManager.buildOAuthUrl(selectedPreset));
+          } else {
+            setShowWebLogin(true);
+          }
         }}
         onManualSubmit={(input) => void completeAuth(input, selectedPreset)}
       />

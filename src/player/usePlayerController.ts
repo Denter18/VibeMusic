@@ -90,7 +90,10 @@ declare global {
     YT?: YouTubeNamespace;
     onYouTubeIframeAPIReady?: () => void;
     vibeInBackground?: boolean;
-    VibeAndroid?: { playbackChanged: (playing: boolean, title: string, artist: string) => void };
+    VibeAndroid?: {
+      playbackChanged: (playing: boolean, title: string, artist: string) => void;
+      openVkLogin?: (url: string) => void;
+    };
   }
 }
 
