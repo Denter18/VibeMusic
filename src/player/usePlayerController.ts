@@ -89,6 +89,8 @@ declare global {
   interface Window {
     YT?: YouTubeNamespace;
     onYouTubeIframeAPIReady?: () => void;
+    vibeInBackground?: boolean;
+    VibeAndroid?: { playbackChanged: (playing: boolean, title: string, artist: string) => void };
   }
 }
 
@@ -418,6 +420,11 @@ export function usePlayerController(
               if (st === YT.PlayerState.BUFFERING) {
                 updateState((prev) => ({ ...prev, isBuffering: true }));
               } else if (st === YT.PlayerState.PLAYING) {
+                // YouTube в фоне не играет
+                if (window.vibeInBackground) {
+                  event.target.pauseVideo();
+                  return;
+                }
                 const durSec = event.target.getDuration();
                 updateState((prev) => ({
                   ...prev,
@@ -1107,6 +1114,22 @@ export function usePlayerController(
   const clearError = useCallback(() => {
     updateState((prev) => ({ ...prev, errorMessage: null }));
   }, [updateState]);
+
+  // Android: сообщаем приложению о воспроизведении, чтобы оно не уснуло в фоне
+  const activeTitle = state.currentTrack?.title ?? '';
+  const activeArtist = state.currentTrack?.artist ?? '';
+  const keepAwake = state.isPlaying || state.isBuffering;
+  useEffect(() => {
+    window.VibeAndroid?.playbackChanged(keepAwake, activeTitle, activeArtist);
+  }, [keepAwake, activeTitle, activeArtist]);
+
+  useEffect(() => {
+    const onVisibility = () => {
+      if (window.vibeInBackground && modeRef.current === 'youtube') pauseActivePlayer();
+    };
+    window.addEventListener('vibe-visibility', onVisibility);
+    return () => window.removeEventListener('vibe-visibility', onVisibility);
+  }, [pauseActivePlayer]);
 
   // Wire OS media session actions
   useEffect(() => {

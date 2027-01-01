@@ -2,8 +2,11 @@ package app.vibemusic;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -16,6 +19,55 @@ public class MainActivity extends Activity {
     private static final int PORT = 38457;
     private static LocalServer server;
     private WebView web;
+    private boolean serviceStarted;
+
+    /** Вызывается из плеера на странице. */
+    public class Bridge {
+        @JavascriptInterface
+        public void playbackChanged(boolean playing, String title, String artist) {
+            runOnUiThread(() -> {
+                // Запускаем службу только после первого воспроизведения
+                if (!playing && !serviceStarted) return;
+                Intent i = new Intent(MainActivity.this, PlaybackService.class)
+                        .putExtra("playing", playing)
+                        .putExtra("title", title)
+                        .putExtra("artist", artist);
+                try {
+                    if (serviceStarted) startService(i);
+                    else startForegroundService(i);
+                    serviceStarted = true;
+                } catch (RuntimeException ignored) {
+                    // система не разрешила запуск из фона
+                }
+            });
+        }
+    }
+
+    private void notifyPage(boolean background) {
+        if (web != null) {
+            web.evaluateJavascript("window.vibeInBackground=" + background
+                    + ";window.dispatchEvent(new Event('vibe-visibility'))", null);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        notifyPage(false);
+    }
+
+    @Override
+    protected void onStop() {
+        notifyPage(true);
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopService(new Intent(this, PlaybackService.class));
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -36,6 +88,12 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
+        web.addJavascriptInterface(new Bridge(), "VibeAndroid");
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 1);
+        }
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
